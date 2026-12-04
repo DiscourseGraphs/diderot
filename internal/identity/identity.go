@@ -32,6 +32,7 @@ const (
 	RoleMessageAuthor = "message_author"
 	RoleSessionOwner  = "session_owner"
 	RoleLastEditor    = "last_editor"
+	RoleMainAuthor    = "main_author"
 	RoleIssueCreator  = "issue_creator"
 	RoleEventActor    = "event_actor"
 )
@@ -86,6 +87,7 @@ func canonicalKey(source, value string) Key {
 		{"slack:", "slack_user"},
 		{"notion-bot:", "notion_bot"},
 		{"notion:", "notion_user"},
+		{"roam:", "roam_user"},
 		{"linear:", "linear_user"},
 		{"zendesk:", "zendesk_user"},
 		{"discord:", "discord_user"},

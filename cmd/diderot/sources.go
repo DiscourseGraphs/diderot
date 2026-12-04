@@ -16,6 +16,7 @@ import (
 	linearcx "github.com/bluesky-social/diderot/internal/connector/linear"
 	markdowncx "github.com/bluesky-social/diderot/internal/connector/markdown"
 	notioncx "github.com/bluesky-social/diderot/internal/connector/notion"
+	roamcx "github.com/bluesky-social/diderot/internal/connector/roam"
 	"github.com/bluesky-social/diderot/internal/connector/sessionfeed"
 	slackcx "github.com/bluesky-social/diderot/internal/connector/slack"
 	zendeskcx "github.com/bluesky-social/diderot/internal/connector/zendesk"
@@ -45,6 +46,7 @@ func sourceRegistry(pool *pgxpool.Pool, term *settings.Live[leaderTerm], slack *
 		&discordSource{Connector: discordcx.Connector{FileStorage: fileStorage}, term: term},
 		&sessionFeedSource{term: term, feed: feed, push: push, summaries: summaries},
 		notioncx.Connector{},
+		roamcx.Connector{},
 		linearcx.Connector{},
 		zendeskcx.Connector{FileStorage: fileStorage},
 		markdowncx.Connector{},
