@@ -72,7 +72,7 @@ moves, its variable is removed outright ([Removed](#removed)).
 | `DIDEROT_SESSION_INGEST_MAX_REVISION_BYTES`, `DIDEROT_SESSION_PUSH_MAX_DOCUMENT_BYTES`, `_MAX_CONCURRENT`, `_MAX_CONCURRENT_PER_OWNER`, `_MAX_INFLIGHT_BYTES` | Infrastructure | Resource bounds that protect the process. |
 | `DIDEROT_SESSION_PUSH_REVISION_KEY` | Infrastructure | A server secret (an HMAC key), not something an administrator chooses. |
 | `DIDEROT_ATLAS_BINARY` | Infrastructure | Where the migration tool is; `serve` runs it at startup. |
-| Connector, tool connection and model provider secrets (`DIDEROT_SLACK_*_TOKEN`, `DIDEROT_NOTION_TOKEN`, `DIDEROT_LINEAR_OAUTH_SECRET`, `DIDEROT_LINEAR_TOKEN`, `DIDEROT_ZENDESK_OAUTH_SECRET`, `DIDEROT_DISCORD_BOT_TOKEN`, `DIDEROT_TAVILY_API_KEY`, `DIDEROT_SOURCEBOT_API_KEY`, `DIDEROT_PAGERDUTY_API_TOKEN`, `DIDEROT_PAGERDUTY_WEBHOOK_SECRETS`, `DIDEROT_SESSION_FEED_TOKEN`, `DIDEROT_CONNECTION_<NAME>_TOKEN`, `DIDEROT_PROVIDER_<NAME>_KEY`, `DIDEROT_PROVIDER_<NAME>_SECRET_HEADERS`) | Credential | The secret-store path for a field of the admin UI. |
+| Connector, tool connection and model provider secrets (`DIDEROT_SLACK_*_TOKEN`, `DIDEROT_NOTION_TOKEN`, `DIDEROT_ROAM_TOKEN`, `DIDEROT_LINEAR_OAUTH_SECRET`, `DIDEROT_LINEAR_TOKEN`, `DIDEROT_ZENDESK_OAUTH_SECRET`, `DIDEROT_DISCORD_BOT_TOKEN`, `DIDEROT_TAVILY_API_KEY`, `DIDEROT_SOURCEBOT_API_KEY`, `DIDEROT_PAGERDUTY_API_TOKEN`, `DIDEROT_PAGERDUTY_WEBHOOK_SECRETS`, `DIDEROT_SESSION_FEED_TOKEN`, `DIDEROT_CONNECTION_<NAME>_TOKEN`, `DIDEROT_PROVIDER_<NAME>_KEY`, `DIDEROT_PROVIDER_<NAME>_SECRET_HEADERS`) | Credential | The secret-store path for a field of the admin UI. |
 | `DIDEROT_SELF_SERVICE_GROUPS`, `DIDEROT_AUTHORIZATION_POLICY_PATH` and its file | Product, still in the deployment | Who may manage their own agent sessions, and the grants and channel profiles: policy the Access page shows and does not yet edit. |
 | `DIDEROT_SESSION_INGEST_POLICY_PATH` and its file, `DIDEROT_SESSION_INGEST_CODEX_APP`, `DIDEROT_SESSION_INGEST_EXCLUDE_APP` | Product, still in the deployment | Which agent sessions are indexed. |
 | `DIDEROT_ASK_ENABLED` | Product, still in the deployment | Whether Ask runs at all. It also decides whether `/readyz` waits on Ask's model. |
@@ -304,6 +304,20 @@ roots every day. Managed roots can be added while it is off.
 | Variable | Default | Notes |
 |---|---|---|
 | `DIDEROT_NOTION_TOKEN` | none | Secret. The Notion connector's **Integration secret**, used instead of a pasted one. A change takes effect when the server restarts. |
+
+## Roam Research
+
+Roam Research is configured on its connector page, `/admin/connectors/roam`:
+the graph's name, a graph API token, and how often to sync (every 10 minutes
+by default). Each sync lists the graph's pages and reads the ones changed
+since the last; once a day a sync reads every page. Each page is indexed as
+sections of its outline, each credited to whoever wrote most of it; a page
+that is only its title is indexed as its title, and empty daily notes are
+not indexed. Encrypted graphs can't be read through Roam's API.
+
+| Variable | Default | Notes |
+|---|---|---|
+| `DIDEROT_ROAM_TOKEN` | none | Secret. The Roam connector's **Graph API token**, used instead of a pasted one. A change takes effect when the server restarts. |
 
 ## Linear
 

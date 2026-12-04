@@ -26,6 +26,7 @@ the matched text. There is no reranker and no lexical (BM25) leg.
 | `slack` | `internal/connector/slack` | Socket Mode live events, plus a continuous sync worker (channel tail and thread sweeps) as the correctness backstop. Hosted image, PDF, DOCX, and XLSX attachments add caption and document-text chunks. |
 | `agent_session` | `internal/sessioningest` | Session documents from a session feed or HTTP push, decoded into records and summarized with map and reduce prompts. See [Session ingest](session-ingest.md). |
 | `notion` | `internal/connector/notion` | A walker over operator-declared root pages, plus Search-API discovery. |
+| `roam` | `internal/connector/roam` | Every page of one graph, through Roam's backend API (Datalog queries): a sync every interval reads the pages changed since the last, and a daily sync reads every page. A page is cut into sections, each one event keyed `<page uid>/<first block uid>` with the page's uid as its `thread_id`: a section is a run of sibling subtrees of the page's block tree, written as nested Markdown bullets under a breadcrumb of the bullets above it, with block references replaced by the referenced text. A run of siblings is cut by a dynamic program, at most 1,500 characters a section (one chunk), where the words shared across a gap are fewest, weighed within the page alone, so a page's sections change only when it does; a top-level heading always starts a section. A section's actor (`main_author`) is whoever created most of its text, and when several wrote a tenth or more, its body ends with an `Authors:` line. What a graph API token wrote (an MCP client, a bot) is credited to the person who created the token and shown as theirs, "Alice (via cybrarian-bot)"; a token whose creator is not on record is an agent of its own, known by its token entity's uid. A token's own user uid holds part of the token and is never stored. What is not text is left out: query blocks' settings, style tags (`#.properties`) and attributes without a value. Labels of empty parts (a heading or a block whose children have no text) stay in the body but not the embedded text. A page that is only its title is one event keyed by its uid; an empty daily note has none. Expand returns the whole page with the section marked. A complete pull of a page removes its sections that are gone; after a sync that listed the whole graph, the events of pages that are gone are removed. A change of how pages become events bumps the sync state's format, and the next sync reads every page. |
 | `linear` | `internal/connector/linear` | Incremental sync, an hourly sweep that removes issues that moved to private teams, and a daily reconcile. |
 | `zendesk` | `internal/connector/zendesk` | Tickets, individual comments, Help Center articles, and attachment text. Only tickets in configured groups are indexed. A ticket that moves out of them is removed. |
 | `discord` | `internal/connector/discord` | The chosen channels of every server the bot is in: a REST read of each channel's and public thread's history, gateway events for live messages, edits, deletes, reactions and threads, a tail every five minutes after each stream's newest message, and a daily re-read of the last seven days. Channels and who may read each are chosen on the connector's page. |
@@ -42,6 +43,7 @@ flowchart LR
     slack[Slack socket + sync worker]
     sessions[Session feed]
     notion[Notion walker]
+    roam[Roam graph sync]
     linear[Linear sync]
     zendesk[Zendesk sync]
     markdown[Markdown folder scan]
@@ -237,6 +239,7 @@ and author context to be found:
 |---|---|
 | Slack | Channel name, an excerpt of the thread root for replies, and `by @<actor>` when the author resolves. At most 250 runes (`internal/connector/slack/prefix.go`). |
 | Notion | Page title and preface. |
+| Roam | `Roam page: <title>` and the section's breadcrumb, at most 300 runes (`internal/connector/roam/section.go`). |
 | agent_session | The summary's context hint, or `session <id> records [start,end)` for record chunks (`internal/sessioningest/publish.go`). |
 
 Changing a prefix builder or a chunker parameter needs a re-embed (**Start
@@ -317,7 +320,7 @@ other tenants on it.
 Connectors configured in the admin UI keep one row each in
 `connector_settings` (`internal/settings`): non-secret settings, secrets,
 an enabled flag, the last test, and a version that every write bumps. The
-ingest connectors are `slack`, `notion`, `linear`, `zendesk`,
+ingest connectors are `slack`, `notion`, `roam`, `linear`, `zendesk`,
 `session_feed`, `markdown`, and `discord`. Three rows are not connectors:
 `org` (the organization and the setup state), `models` (each job's model
 and Ask's limits), and `session_summaries` (when a finished agent session

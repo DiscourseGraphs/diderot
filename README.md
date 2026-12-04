@@ -1,8 +1,16 @@
 # Diderot
 
+> [!WARNING]
+> **Experimental fork.** This is an unofficial fork of
+> [Diderot](https://github.com/bluesky-social/diderot) that adds a Roam
+> Research connector. It is experimental and meant for internal use. There is
+> no commitment to maintain it, support it, or keep it in step with upstream
+> releases, and it may change or be abandoned without notice. For the
+> maintained project, use upstream.
+
 Diderot answers questions about what your organization has written down. It
-ingests Slack, Discord, coding-agent sessions, Notion, Linear, Zendesk, and
-folders of Markdown files into one Postgres event log, embeds everything into Qdrant, and runs an agent that
+ingests Slack, Discord, coding-agent sessions, Notion, Roam Research, Linear,
+Zendesk, and folders of Markdown files into one Postgres event log, embeds everything into Qdrant, and runs an agent that
 searches that corpus and answers with citations: in Slack, and as an MCP
 server for your own agents and tools. You run one server, and administer it
 in the browser at `/admin`.
@@ -20,7 +28,7 @@ There is no reranker and no keyword index.
   Polytoken, ATIF, Hugging Face STS), pushed over HTTP or polled from a
   session feed, summarized and expandable to the exact records behind a hit.
   Discord channels, threads and forum posts, over the gateway with a daily
-  re-read. Notion page trees, Linear issues and comments, Zendesk tickets,
+  re-read. Notion page trees, every page of a Roam Research graph, Linear issues and comments, Zendesk tickets,
   comments, and Help Center articles, and the Markdown files in a mounted
   folder. A new
   source is one Go package and one registration line
