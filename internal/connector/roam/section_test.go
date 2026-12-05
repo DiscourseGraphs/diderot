@@ -36,6 +36,7 @@ func TestASmallPageIsOneSection(t *testing.T) {
 		Embed:  "- the decision\n- the reason",
 		Prefix: "Roam page: Spec",
 		Author: alice, Latest: 30,
+		Blocks: []string{"a", "b"},
 	}}, got)
 	require.Nil(t, sectionsOf("Empty"))
 	require.Nil(t, sectionsOf("Labels", node{UID: "h", String: "Goals", Heading: 1}), "a page of labels has no text")
@@ -108,6 +109,7 @@ func TestLabelsOfEmptyPartsStayInTheBodyNotTheEmbedding(t *testing.T) {
 	require.Equal(t, "a", got[0].Root, "a label does not name a section")
 	require.Equal(t, "- Resources\n- the plan\n- Todos", got[0].Body)
 	require.Equal(t, "- the plan", got[0].Embed)
+	require.Equal(t, []string{"r", "a", "t"}, got[0].Blocks, "labels are the section's blocks too")
 }
 
 func TestALongParentIsCutUnderItsBreadcrumb(t *testing.T) {
@@ -147,6 +149,16 @@ func TestALongParentIsCutUnderItsBreadcrumb(t *testing.T) {
 		want = append(want, fmt.Sprintf("w%d0q", i))
 	}
 	require.Equal(t, want, seen, "each child once, in order")
+
+	var blocks []string
+	for _, sec := range got {
+		blocks = append(blocks, sec.Blocks...)
+	}
+	wantBlocks := []string{"intro", "p"}
+	for i := range 12 {
+		wantBlocks = append(wantBlocks, fmt.Sprintf("c%02d", i))
+	}
+	require.Equal(t, append(wantBlocks, "after"), blocks, "each block in one section: the parent in the first under it, not the breadcrumbs")
 }
 
 func TestSiblingsAreCutWhereTheirVocabularyChanges(t *testing.T) {

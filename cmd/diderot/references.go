@@ -25,6 +25,7 @@ type exactReferenceLookup interface {
 	SlackEventContent(context.Context, int64) (source, url, body string, err error)
 	LinearEventID(context.Context, string) (int64, error)
 	ZendeskEventID(context.Context, string, []string) (int64, error)
+	RoamEventID(context.Context, string, string, []string) (int64, error)
 	SessionEventID(context.Context, string) (int64, error)
 	EventIDReference(context.Context, int64) (int64, error)
 	ChunkEventID(context.Context, int64) (int64, error)
@@ -125,6 +126,8 @@ func (r *sourceReferenceResolver) resolveEventID(ctx context.Context, ref ask.Co
 		return r.lookup.LinearEventID(ctx, ref.Value)
 	case ask.ReferenceZendeskURL:
 		return r.lookup.ZendeskEventID(ctx, ref.Value, ask.AllowedScopesFromContext(ctx))
+	case ask.ReferenceRoamURL:
+		return r.lookup.RoamEventID(ctx, ref.RoamGraph, ref.RoamUID, ask.AllowedScopesFromContext(ctx))
 	case ask.ReferenceSessionUUID:
 		return r.lookup.SessionEventID(ctx, ref.Value)
 	case ask.ReferenceEventID:

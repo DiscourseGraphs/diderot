@@ -37,7 +37,7 @@ const (
 // format is the version of how pages become events. A sync whose cursor
 // was written under another reads every page again, so that no page keeps
 // events of the old shape until the next daily full sync.
-const format = 2
+const format = 4
 
 // syncStateKey is the source's state key for its sync cursor and how its
 // last sync went, which its page shows on every replica.
@@ -182,13 +182,27 @@ func syncBatch(ctx context.Context, deps source.Deps, c *Client, graph string, u
 	for _, p := range pages {
 		refUIDs(p, wanted)
 	}
+	// What the referenced blocks reference in turn is read too, as deep as
+	// render follows references.
 	refs := map[string]string{}
-	for batch := range slices.Chunk(slices.Sorted(maps.Keys(wanted)), refBatch) {
-		texts, err := blockStrings(ctx, c, batch)
-		if err != nil {
-			return err
+	for depth := 0; depth < refDepth && len(wanted) > 0; depth++ {
+		found := map[string]bool{}
+		for batch := range slices.Chunk(slices.Sorted(maps.Keys(wanted)), refBatch) {
+			texts, err := blockStrings(ctx, c, batch)
+			if err != nil {
+				return err
+			}
+			for uid, text := range texts {
+				refs[uid] = text
+				stringRefUIDs(text, found)
+			}
 		}
-		maps.Copy(refs, texts)
+		wanted = map[string]bool{}
+		for uid := range found {
+			if _, ok := refs[uid]; !ok {
+				wanted[uid] = true
+			}
+		}
 	}
 	for _, uid := range uids {
 		page, ok := pages[uid]
@@ -230,6 +244,11 @@ func syncBatch(ctx context.Context, deps source.Deps, c *Client, graph string, u
 type sectionRaw struct {
 	// Order is the section's place among its page's.
 	Order int `json:"order"`
+	// Blocks are the uids of the section's blocks, so that a link to a
+	// block, which Roam writes as a link to a page, finds its section.
+	Blocks []string `json:"blocks,omitempty"`
+	// Group is the block the section's group is under; see section.Group.
+	Group string `json:"group,omitempty"`
 }
 
 // pageEvents is a page's events: one per section, named by the page's uid
@@ -244,7 +263,7 @@ func pageEvents(graph string, page node, o outline) []events.Event {
 		if strings.TrimSpace(events.SanitizeText(sec.Body)) == "" {
 			continue
 		}
-		raw, _ := json.Marshal(sectionRaw{Order: i})
+		raw, _ := json.Marshal(sectionRaw{Order: i, Blocks: sec.Blocks, Group: sec.Group})
 		ev := events.Event{
 			Source: ConnectorName, ExternalID: page.UID + "/" + sec.Root, ThreadID: page.UID,
 			Scope: events.ScopeInternal, Title: page.Title, Body: sec.Body, EmbeddingText: sec.Embed, ContextPrefix: sec.Prefix,

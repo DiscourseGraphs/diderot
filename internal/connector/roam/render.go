@@ -21,6 +21,10 @@ var (
 	embedRef = regexp.MustCompile(`\{\{\s*(?:\[\[)?embed(?:-[a-z]+)?(?:\]\])?\s*:\s*\(\(([\w-]+)\)\)\s*\}\}`)
 	// blockRef is a block reference, ((uid)).
 	blockRef = regexp.MustCompile(`\(\(([\w-]+)\)\)`)
+	// anyRef is an embed or, where there is none, a block reference, so
+	// that one pass replaces an embed whole before the reference inside
+	// it.
+	anyRef = regexp.MustCompile(embedRef.String() + `|` + blockRef.String())
 	// todoMarker and doneMarker are Roam's checkboxes.
 	todoMarker = regexp.MustCompile(`\{\{\s*(?:\[\[)?TODO(?:\]\])?\s*\}\}\s*`)
 	doneMarker = regexp.MustCompile(`\{\{\s*(?:\[\[)?DONE(?:\]\])?\s*\}\}\s*`)
@@ -36,11 +40,16 @@ var (
 
 // refUIDs adds the uids that the blocks under n reference or embed to into.
 func refUIDs(n node, into map[string]bool) {
-	for _, m := range blockRef.FindAllStringSubmatch(n.String, -1) {
-		into[m[1]] = true
-	}
+	stringRefUIDs(n.String, into)
 	for _, child := range n.Children {
 		refUIDs(child, into)
+	}
+}
+
+// stringRefUIDs adds the uids that s references or embeds to into.
+func stringRefUIDs(s string, into map[string]bool) {
+	for _, m := range blockRef.FindAllStringSubmatch(s, -1) {
+		into[m[1]] = true
 	}
 }
 
@@ -146,24 +155,31 @@ func (r *renderer) block(n node) []*item {
 	}}
 }
 
-// text is a block's string with its checkboxes written as Markdown's and
-// its references and embeds replaced by what they point to.
+// refDepth is how many levels of references and embeds are followed: a
+// block that embeds a block that is itself an embed or holds a reference
+// shows the text at the end of the chain.
+const refDepth = 3
+
+// text is a block's string with its references and embeds replaced by
+// what they point to, as many levels deep as refDepth, and then its
+// checkboxes, its own and those of the text brought in, written as
+// Markdown's.
 func (r *renderer) text(s string) string {
+	for range refDepth {
+		next := anyRef.ReplaceAllStringFunc(s, func(m string) string {
+			sub := anyRef.FindStringSubmatch(m)
+			if text, ok := r.refs[sub[1]+sub[2]]; ok {
+				return text
+			}
+			return m
+		})
+		if next == s {
+			break
+		}
+		s = next
+	}
 	s = todoMarker.ReplaceAllString(s, "[ ] ")
-	s = doneMarker.ReplaceAllString(s, "[x] ")
-	s = embedRef.ReplaceAllStringFunc(s, func(m string) string {
-		uid := embedRef.FindStringSubmatch(m)[1]
-		if text, ok := r.refs[uid]; ok {
-			return text
-		}
-		return m
-	})
-	return blockRef.ReplaceAllStringFunc(s, func(m string) string {
-		if text, ok := r.refs[blockRef.FindStringSubmatch(m)[1]]; ok {
-			return text
-		}
-		return m
-	})
+	return doneMarker.ReplaceAllString(s, "[x] ")
 }
 
 // markdown writes items as Markdown, the outermost at depth: each block a

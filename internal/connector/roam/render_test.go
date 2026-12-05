@@ -78,6 +78,23 @@ func TestRenderResolvesReferencesAndEmbeds(t *testing.T) {
 	require.Equal(t, map[string]bool{"abcdefghi": true, "embedded1": true, "missing99": true}, wanted)
 }
 
+func TestRenderFollowsReferencesSeveralLevelsDeep(t *testing.T) {
+	refs := map[string]string{
+		"outer0001": "{{[[embed]]: ((inner0001))}}",
+		"inner0001": "{{[[DONE]]}} schedule the review with ((person01))",
+		"person01":  "[[Alice]]",
+		"loop00001": "again ((loop00001))",
+	}
+	page := node{UID: "p1", Children: []node{
+		{UID: "a", String: "{{[[embed-children]]: ((outer0001))}}", Order: 0},
+		{UID: "b", String: "see ((loop00001))", Order: 1},
+	}}
+	require.Equal(t, strings.Join([]string{
+		"- [x] schedule the review with [[Alice]]",
+		"- see again again again ((loop00001))",
+	}, "\n"), body(render(page, refs)), "a checkbox brought in by an embed is converted; a cycle stops")
+}
+
 func TestRenderPromotesTheChildrenOfAnEmptyBlock(t *testing.T) {
 	page := node{UID: "p1", Children: []node{
 		{UID: "e", String: "  ", Order: 0, Children: []node{{UID: "c", String: "kept", Order: 0}}},

@@ -32,6 +32,7 @@ const (
 	ReferenceEventID        ReferenceKind = "event_id"
 	ReferenceChunkID        ReferenceKind = "chunk_id"
 	ReferenceZendeskURL     ReferenceKind = "zendesk_url"
+	ReferenceRoamURL        ReferenceKind = "roam_url"
 )
 
 // CorpusReference is the parsed, source-neutral handle from user input.
@@ -43,6 +44,11 @@ type CorpusReference struct {
 	Value string
 	Raw   string
 	Role  ReferenceRole
+
+	// Roam-only parsed fields: the graph, and the page or block uid the
+	// link names.
+	RoamGraph string
+	RoamUID   string
 
 	// Slack-only parsed fields. Keeping these explicit avoids making every
 	// resolver re-parse a URL and makes the audience check unambiguous.
@@ -140,10 +146,21 @@ func ParseReferences(input string, linearTeams map[string]struct{}) []CorpusRefe
 		}
 		if canonical, ok := parseZendeskURL(rawURL); ok {
 			add(start, end, CorpusReference{Kind: ReferenceZendeskURL, Value: canonical, Raw: rawURL})
+			continue
+		}
+		if graph, uid, ok := parseRoamURL(rawURL); ok {
+			add(start, end, CorpusReference{
+				Kind: ReferenceRoamURL, Value: graph + "/" + uid, Raw: rawURL,
+				RoamGraph: graph, RoamUID: uid,
+			})
 		}
 	}
 
-	for _, loc := range labeledIDRE.FindAllStringSubmatchIndex(input, -1) {
+	var labeled [][]int
+	for _, re := range []*regexp.Regexp{labeledIDRE, namedIDRE} {
+		labeled = append(labeled, re.FindAllStringSubmatchIndex(input, -1)...)
+	}
+	for _, loc := range labeled {
 		start, end := loc[0], loc[1]
 		if inURL(start, end) {
 			continue
@@ -200,14 +217,39 @@ var (
 	// Slack's archive path is the stable permalink identity. Require an
 	// HTTPS/HTTP URL host ending in slack.com; a pasted arbitrary path is not
 	// an explicit source permalink.
-	slackPathRE          = regexp.MustCompile(`^/archives/([CDGW][A-Z0-9]+)/p([0-9]{16})$`)
-	linearPathRE         = regexp.MustCompile(`(?i)(?:^|/)([A-Z][A-Z0-9]{1,15}-[0-9]+)(?:$|[/?#])`)
-	linearKeyRE          = regexp.MustCompile(`\b[A-Z][A-Z0-9]{1,15}-[0-9]+\b`)
-	uuidRE               = regexp.MustCompile(`(?i)\b[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\b`)
-	labeledIDRE          = regexp.MustCompile(`(?i)\b(event(?:_id)?|chunk(?:_id)?)\s*[:=#]\s*([0-9]+)\b`)
+	slackPathRE  = regexp.MustCompile(`^/archives/([CDGW][A-Z0-9]+)/p([0-9]{16})$`)
+	linearPathRE = regexp.MustCompile(`(?i)(?:^|/)([A-Z][A-Z0-9]{1,15}-[0-9]+)(?:$|[/?#])`)
+	linearKeyRE  = regexp.MustCompile(`\b[A-Z][A-Z0-9]{1,15}-[0-9]+\b`)
+	uuidRE       = regexp.MustCompile(`(?i)\b[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\b`)
+	labeledIDRE  = regexp.MustCompile(`(?i)\b(event(?:_id)?|chunk(?:_id)?)\s*[:=#]\s*([0-9]+)\b`)
+	// namedIDRE is an id named in prose: "event_id 42", "the event id is
+	// 42". Only the full name may go without punctuation: "event 2" is
+	// an ordinary phrase.
+	namedIDRE            = regexp.MustCompile(`(?i)\b((?:event|chunk)[ _]id)\s+(?:is\s+)?([0-9]+)\b`)
 	zendeskTicketPathRE  = regexp.MustCompile(`^/agent/tickets/([1-9][0-9]*)/?$`)
 	zendeskArticlePathRE = regexp.MustCompile(`^/hc/([a-zA-Z0-9-]+)/articles/([1-9][0-9]*)(?:-[^/]*)?/?$`)
+	// Roam keeps its route in the fragment: #/app/<graph>/page/<uid>,
+	// where uid is a page's or, for a zoomed-in block, the block's.
+	roamFragmentRE = regexp.MustCompile(`^/app/([A-Za-z0-9_-]+)/page/([A-Za-z0-9_-]+)/?$`)
 )
+
+func parseRoamURL(raw string) (graph, uid string, ok bool) {
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.User != nil || u.Port() != "" {
+		return "", "", false
+	}
+	if host := strings.ToLower(u.Hostname()); host != "roamresearch.com" && host != "www.roamresearch.com" {
+		return "", "", false
+	}
+	if u.Path != "" && u.Path != "/" {
+		return "", "", false
+	}
+	m := roamFragmentRE.FindStringSubmatch(u.Fragment)
+	if m == nil {
+		return "", "", false
+	}
+	return m[1], m[2], true
+}
 
 // partOfLongerName reports whether input[start:end] is joined to a longer
 // identifier by a hyphen, an underscore or a letter or digit on either side.

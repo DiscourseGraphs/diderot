@@ -32,6 +32,21 @@ func TestParseZendeskReferences(t *testing.T) {
 	}
 }
 
+func TestParseRoamReferences(t *testing.T) {
+	input := "see https://roamresearch.com/#/app/my-graph/page/aBcD_1-2x and " +
+		"<https://www.roamresearch.com/#/app/other/page/zz9/|the block>, not " +
+		"https://roamresearch.com/#/app/my-graph or https://roamresearch.com/docs#/app/g/page/u " +
+		"or https://roamresearch.com.evil.example/#/app/g/page/u"
+	refs := ParseReferences(input, nil)
+	require.Len(t, refs, 2)
+	require.Equal(t, CorpusReference{
+		Kind: ReferenceRoamURL, Value: "my-graph/aBcD_1-2x", Raw: "https://roamresearch.com/#/app/my-graph/page/aBcD_1-2x",
+		Role: ReferencePrimary, RoamGraph: "my-graph", RoamUID: "aBcD_1-2x",
+	}, refs[0])
+	require.Equal(t, "other", refs[1].RoamGraph)
+	require.Equal(t, "zz9", refs[1].RoamUID)
+}
+
 func TestParseReferencesRecognizesExactCorpusHandles(t *testing.T) {
 	input := "See https://example.slack.com/archives/C0EXAMPLE01/p1700000000123456, ENG-770, session 550e8400-e29b-41d4-a716-446655440000, event_id:42, and chunk=99."
 	got := ParseReferences(input, testLinearTeams)
@@ -48,6 +63,16 @@ func TestParseReferencesRecognizesExactCorpusHandles(t *testing.T) {
 	require.Equal(t, "42", got[3].Value)
 	require.Equal(t, ReferenceChunkID, got[4].Kind)
 	require.Equal(t, "99", got[4].Value)
+}
+
+func TestParseReferencesReadsIDsNamedInProse(t *testing.T) {
+	got := ParseReferences("The event_id is 2997, chunk id 12, and EVENT ID 7; event_id 2997 again.", nil)
+	require.Len(t, got, 3)
+	require.Equal(t, []ReferenceKind{ReferenceEventID, ReferenceChunkID, ReferenceEventID}, []ReferenceKind{got[0].Kind, got[1].Kind, got[2].Kind})
+	require.Equal(t, []string{"2997", "12", "7"}, []string{got[0].Value, got[1].Value, got[2].Value})
+	require.Equal(t, "event_id is 2997", got[0].Raw)
+
+	require.Empty(t, ParseReferences("event 2 of the series, chunk 5 of the file, the event is 2026", nil), "a bare word with a number is prose")
 }
 
 func TestParseReferencesRejectsSemanticAndUnsafeLookalikes(t *testing.T) {

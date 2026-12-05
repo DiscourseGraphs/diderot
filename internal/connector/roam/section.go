@@ -68,6 +68,14 @@ type section struct {
 	Author *user
 	// Latest is the latest creation or edit time of the section's blocks.
 	Latest int64
+	// Blocks are the uids of the blocks the section shows as its own, in
+	// page order, so that a link to one finds its section.
+	Blocks []string
+	// Group is the uid of the outermost block above the section that is
+	// not a heading, such as one meeting's date on a page of meetings, so
+	// that expand can keep the sections under it together. Empty when
+	// only headings, or nothing, are above it.
+	Group string
 }
 
 // sections cuts a page's outline into sections, in page order. A page with
@@ -98,8 +106,9 @@ type sectioner struct {
 	weights termWeights
 	out     []section
 	// pending is Markdown of labels of empty parts that came before any
-	// section, for the first one to open with.
-	pending string
+	// section, for the first one to open with, and pendingUIDs their uids.
+	pending     string
+	pendingUIDs []string
 }
 
 // crumb is an ancestor of a section's blocks, shown above them.
@@ -174,10 +183,21 @@ func (s *sectioner) addLabels(labels []*item, depth int) {
 	markdown(&b, labels, depth, false)
 	if len(s.out) == 0 {
 		s.pending += b.String()
+		s.pendingUIDs = blockUIDs(s.pendingUIDs, labels)
 		return
 	}
 	last := &s.out[len(s.out)-1]
 	last.Body = insertBeforeAuthors(last.Body, b.String())
+	last.Blocks = blockUIDs(last.Blocks, labels)
+}
+
+// blockUIDs appends the uids of items and their children to into.
+func blockUIDs(into []string, items []*item) []string {
+	for _, it := range items {
+		into = append(into, it.UID)
+		into = blockUIDs(into, it.Children)
+	}
+	return into
 }
 
 // units groups siblings into units: each block with text starts one, and
@@ -285,7 +305,8 @@ func (s *sectioner) section(path, heads []crumb, items []*item, depth int) secti
 	crumbs := breadcrumb(path)
 	var body, embed strings.Builder
 	body.WriteString(s.pending)
-	s.pending = ""
+	blocks := s.pendingUIDs
+	s.pending, s.pendingUIDs = "", nil
 	for _, h := range heads {
 		writeItemLine(&body, h.it, h.depth, true)
 		writeItemLine(&embed, h.it, h.depth, true)
@@ -297,6 +318,12 @@ func (s *sectioner) section(path, heads []crumb, items []*item, depth int) secti
 		Embed:  strings.TrimSpace(embed.String()),
 		Prefix: cutRunes(strings.TrimSpace("Roam page: "+s.title+"\n"+crumbs), prefixMax),
 	}
+	for _, c := range append(slices.Clone(path), heads...) {
+		if c.depth > 0 || c.it.Heading == 0 {
+			out.Group = c.it.UID
+			break
+		}
+	}
 	// What the section shows as its own: the heads without their children
 	// (other sections hold those), and items.
 	var written []*item
@@ -304,6 +331,7 @@ func (s *sectioner) section(path, heads []crumb, items []*item, depth int) secti
 		written = append(written, &item{UID: h.it.UID, Text: h.it.Text, Author: h.it.Author, Time: h.it.Time})
 	}
 	written = append(written, items...)
+	out.Blocks = blockUIDs(blocks, written)
 	for _, it := range written {
 		if !it.Empty {
 			out.Root = it.UID
