@@ -39,6 +39,13 @@ func (f *fakeExactReferenceLookup) ZendeskEventID(_ context.Context, key string,
 	}
 	return id, nil
 }
+func (f *fakeExactReferenceLookup) RoamEventID(_ context.Context, graph, uid string, allowedScopes []string) (int64, error) {
+	id := f.ids["roam:"+graph+"/"+uid]
+	if id == 0 || !scopeAllowed(f.scopes[id], allowedScopes) {
+		return 0, errors.New("missing")
+	}
+	return id, nil
+}
 func (f *fakeExactReferenceLookup) SessionEventID(_ context.Context, id string) (int64, error) {
 	return f.ids["session:"+id], nil
 }
@@ -117,6 +124,26 @@ func TestSourceReferenceResolverLinkDoesNotGrantScope(t *testing.T) {
 	require.Empty(t, state.Resolved)
 	require.True(t, state.HasUnavailablePrimary())
 	require.Empty(t, expander.calls)
+}
+
+func TestRoamLinksResolveToTheirSection(t *testing.T) {
+	lookup := &fakeExactReferenceLookup{
+		ids:    map[string]int64{"roam:g/page1": 4, "roam:g/block9": 5},
+		scopes: map[int64]string{4: "internal", 5: "internal"},
+	}
+	expander := &fakeReferenceExpander{contents: map[int64]string{4: "first section", 5: "the page, its block's section marked"}}
+	resolver := newSourceReferenceResolver(lookup, expander)
+	refs := ask.ParseReferences("https://roamresearch.com/#/app/g/page/page1 and https://roamresearch.com/#/app/g/page/block9", nil)
+	state, err := resolver.PrepareReferences(context.Background(), refs, []string{"public", "internal"})
+	require.NoError(t, err)
+	require.False(t, state.HasUnavailablePrimary())
+	require.Len(t, state.Resolved, 2)
+	require.Equal(t, int64(4), state.Resolved[0].EventID)
+	require.Equal(t, "the page, its block's section marked", state.Resolved[1].Content)
+
+	state, err = resolver.PrepareReferences(context.Background(), ask.ParseReferences("https://roamresearch.com/#/app/g/page/unknown", nil), []string{"public", "internal"})
+	require.NoError(t, err)
+	require.True(t, state.HasUnavailablePrimary())
 }
 
 func TestZendeskExactReferencesUseFrozenScopesAndTenant(t *testing.T) {

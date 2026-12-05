@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -58,10 +59,20 @@ const (
 	expandEnd   = "<<< end of the section that matched >>>"
 )
 
+// expandMax is how much of a page Expand returns around a section. A page
+// that grows a section per meeting or per day would otherwise come back
+// whole, and a model reading it loses the section asked about among the
+// rest.
+const expandMax = 12 << 10
+
 // Expand returns the page of a section: its title and its sections, in
-// order, as many around the section as fit in maxBodyBytes, the section
-// itself marked. The scope gate ran before it for the section; the page's
-// other sections are read only where scopes may read them.
+// order, the section itself marked. A page over expandMax is cut to the
+// sections around it, whole groups at a time (the sections under one
+// outer block, such as one meeting's date), with a rule between groups;
+// where sections are left out, a line says how many and which event to
+// expand for the nearest one. The scope gate ran before it for the
+// section; the page's other sections are read only where scopes may read
+// them.
 func (Connector) Expand(ctx context.Context, deps source.Deps, eventID int64, scopes []string) (source.Expanded, error) {
 	var src, title, page string
 	err := deps.Pool.QueryRow(ctx, `SELECT source, COALESCE(title, ''), COALESCE(thread_id, '') FROM events WHERE id = $1`, eventID).
@@ -77,19 +88,15 @@ func (Connector) Expand(ctx context.Context, deps source.Deps, eventID int64, sc
 		// looked it up.
 		return source.Expanded{}, source.ErrNotExpandable
 	}
-	rows, err := deps.Pool.Query(ctx, `SELECT id, body FROM events
+	rows, err := deps.Pool.Query(ctx, `SELECT id, body, COALESCE(raw->>'group', '') FROM events
 		WHERE source = $1 AND thread_id = $2 AND NOT deleted AND (id = $3 OR scope = ANY($4))
 		ORDER BY (raw->>'order')::int NULLS LAST, id`, ConnectorName, page, eventID, events.ReadableScopes(scopes))
 	if err != nil {
 		return source.Expanded{}, fmt.Errorf("roam expand: %w", err)
 	}
-	type part struct {
-		id   int64
-		body string
-	}
 	parts, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (part, error) {
 		var p part
-		return p, row.Scan(&p.id, &p.body)
+		return p, row.Scan(&p.id, &p.body, &p.group)
 	})
 	if err != nil {
 		return source.Expanded{}, fmt.Errorf("roam expand: %w", err)
@@ -98,23 +105,21 @@ func (Connector) Expand(ctx context.Context, deps source.Deps, eventID int64, sc
 	if hit < 0 {
 		return source.Expanded{}, events.ErrEventNotFound
 	}
-	lo, hi, total := hit, hit+1, len(parts[hit].body)
-	for grew := true; grew; {
-		grew = false
-		if lo > 0 && total+len(parts[lo-1].body) <= maxBodyBytes {
-			lo, total, grew = lo-1, total+len(parts[lo-1].body), true
-		}
-		if hi < len(parts) && total+len(parts[hi].body) <= maxBodyBytes {
-			hi, total, grew = hi+1, total+len(parts[hi].body), true
-		}
-	}
+	lo, hi := window(parts, hit)
 	var b strings.Builder
 	if title != "" {
 		b.WriteString("# " + title + "\n\n")
 	}
+	if lo > 0 {
+		fmt.Fprintf(&b, "[%s above not shown: expand event %d for the one before.]\n\n", sectionCount(lo), parts[lo-1].id)
+	}
 	for i := lo; i < hi; i++ {
 		if i > lo {
-			b.WriteString("\n\n")
+			if parts[i].key() != parts[i-1].key() && (parts[i].group != "" || parts[i-1].group != "") {
+				b.WriteString("\n\n---\n\n")
+			} else {
+				b.WriteString("\n\n")
+			}
 		}
 		if len(parts) > 1 && i == hit {
 			b.WriteString(expandStart + "\n" + parts[i].body + "\n" + expandEnd)
@@ -122,5 +127,88 @@ func (Connector) Expand(ctx context.Context, deps source.Deps, eventID int64, sc
 		}
 		b.WriteString(parts[i].body)
 	}
+	if hi < len(parts) {
+		fmt.Fprintf(&b, "\n\n[%s below not shown: expand event %d for the next one.]", sectionCount(len(parts)-hi), parts[hi].id)
+	}
 	return source.Expanded{Content: strings.TrimSpace(b.String()), Truncated: lo > 0 || hi < len(parts)}, nil
+}
+
+// part is one of a page's sections as Expand reads it.
+type part struct {
+	id    int64
+	body  string
+	group string
+}
+
+// key names the group a section is in: its group's block, or, for a
+// section under no such block, the section alone.
+func (p part) key() string {
+	if p.group != "" {
+		return p.group
+	}
+	return "#" + strconv.FormatInt(p.id, 10)
+}
+
+// window is the run of parts [lo, hi) that Expand shows around hit: the
+// hit's group and as many whole groups on either side as fit in
+// expandMax, or, when the hit's group alone is over it, as many of that
+// group's sections around the hit as fit.
+func window(parts []part, hit int) (lo, hi int) {
+	size := func(lo, hi int) int {
+		n := 0
+		for _, p := range parts[lo:hi] {
+			n += len(p.body)
+		}
+		return n
+	}
+	// groupAt is the run of parts in the same group as parts[i].
+	groupAt := func(i int) (int, int) {
+		lo, hi := i, i+1
+		for lo > 0 && parts[lo-1].key() == parts[i].key() {
+			lo--
+		}
+		for hi < len(parts) && parts[hi].key() == parts[i].key() {
+			hi++
+		}
+		return lo, hi
+	}
+	glo, ghi := groupAt(hit)
+	total := size(glo, ghi)
+	if total > expandMax {
+		// One group too big to show whole: its sections around the hit.
+		lo, hi, total = hit, hit+1, len(parts[hit].body)
+		for grew := true; grew; {
+			grew = false
+			if lo > glo && total+len(parts[lo-1].body) <= expandMax {
+				lo, total, grew = lo-1, total+len(parts[lo-1].body), true
+			}
+			if hi < ghi && total+len(parts[hi].body) <= expandMax {
+				hi, total, grew = hi+1, total+len(parts[hi].body), true
+			}
+		}
+		return lo, hi
+	}
+	lo, hi = glo, ghi
+	for grew := true; grew; {
+		grew = false
+		if lo > 0 {
+			if plo, _ := groupAt(lo - 1); total+size(plo, lo) <= expandMax {
+				lo, total, grew = plo, total+size(plo, lo), true
+			}
+		}
+		if hi < len(parts) {
+			if _, nhi := groupAt(hi); total+size(hi, nhi) <= expandMax {
+				hi, total, grew = nhi, total+size(hi, nhi), true
+			}
+		}
+	}
+	return lo, hi
+}
+
+// sectionCount is n sections, in words.
+func sectionCount(n int) string {
+	if n == 1 {
+		return "1 section of this page"
+	}
+	return strconv.Itoa(n) + " sections of this page"
 }

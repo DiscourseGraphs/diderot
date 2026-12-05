@@ -2,8 +2,10 @@ package roam
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"net/http"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -370,6 +372,96 @@ func TestExpandShowsTheSectionInItsPage(t *testing.T) {
 	expanded, err = Connector{}.Expand(t.Context(), deps, eventID(t, deps, "week00001/h2"), nil)
 	require.NoError(t, err)
 	require.Equal(t, "# Week\n\n## Notes\n\n- slow week", expanded.Content)
+}
+
+func TestExpandShowsALongPageAroundTheSection(t *testing.T) {
+	deps, _ := testDeps(t)
+	var blocks []node
+	for i := range 30 {
+		blocks = append(blocks, node{UID: fmt.Sprintf("h%02d", i), String: fmt.Sprintf("Meeting %d", i), Heading: 1, Order: i, Children: []node{
+			{UID: fmt.Sprintf("n%02d", i), String: filler(fmt.Sprintf("m%d", i), 1000)},
+		}})
+	}
+	f := newFakeRoam(t, node{UID: "sync00001", Title: "Sync", CreateTime: ms(0), Children: blocks})
+	require.NoError(t, syncOnce(t.Context(), deps, f.client(t), "notes", (&clock{t: t0}).now))
+	scopes := []string{events.ScopeInternal}
+
+	expanded, err := Connector{}.Expand(t.Context(), deps, eventID(t, deps, "sync00001/h15"), scopes)
+	require.NoError(t, err)
+	require.True(t, expanded.Truncated)
+	require.LessOrEqual(t, len(expanded.Content), expandMax+300)
+	require.Contains(t, expanded.Content, expandStart+"\n## Meeting 15\n")
+	var shown []int
+	for i := range 30 {
+		if strings.Contains(expanded.Content, fmt.Sprintf("## Meeting %d\n", i)) {
+			shown = append(shown, i)
+		}
+	}
+	first, last := shown[0], shown[len(shown)-1]
+	require.Equal(t, last-first+1, len(shown), "a run of sections: %v", shown)
+	require.InDelta(t, 15-first, last-15, 1, "centred on the section: %v", shown)
+	require.True(t, strings.HasPrefix(expanded.Content, fmt.Sprintf("# Sync\n\n[%d sections of this page above not shown: expand event %d for the one before.]",
+		first, eventID(t, deps, fmt.Sprintf("sync00001/h%02d", first-1)))), expanded.Content[:200])
+	require.True(t, strings.HasSuffix(expanded.Content, fmt.Sprintf("[%d sections of this page below not shown: expand event %d for the next one.]",
+		29-last, eventID(t, deps, fmt.Sprintf("sync00001/h%02d", last+1)))))
+
+	// At the top of the page, the window runs down from it.
+	expanded, err = Connector{}.Expand(t.Context(), deps, eventID(t, deps, "sync00001/h00"), scopes)
+	require.NoError(t, err)
+	require.True(t, strings.HasPrefix(expanded.Content, "# Sync\n\n"+expandStart+"\n## Meeting 0\n"))
+	require.Contains(t, expanded.Content, "## Meeting 5\n")
+}
+
+func TestExpandKeepsAGroupOfSectionsWhole(t *testing.T) {
+	deps, _ := testDeps(t)
+	var days []node
+	for d := range 10 {
+		var notes []node
+		for n := range 3 {
+			notes = append(notes, node{UID: fmt.Sprintf("d%dn%d", d, n), String: filler(fmt.Sprintf("d%dn%d", d, n), 1200), Order: n})
+		}
+		days = append(days, node{UID: fmt.Sprintf("day%d", d), String: fmt.Sprintf("[[Day %d]]", d), Order: d, Children: notes})
+	}
+	f := newFakeRoam(t, node{UID: "sync00002", Title: "Sync", CreateTime: ms(0), Children: []node{
+		{UID: "meta", String: "type:: sync", Order: 0},
+		{UID: "meetings", String: "Meetings", Heading: 2, Order: 1, Children: days},
+	}})
+	require.NoError(t, syncOnce(t.Context(), deps, f.client(t), "notes", (&clock{t: t0}).now))
+	scopes := []string{events.ScopeInternal}
+	shownNotes := func(content string) map[int]int {
+		shown := map[int]int{}
+		for d := range 10 {
+			for n := range 3 {
+				if strings.Contains(content, fmt.Sprintf("d%dn%d0q", d, n)) {
+					shown[d]++
+				}
+			}
+		}
+		return shown
+	}
+
+	expanded, err := Connector{}.Expand(t.Context(), deps, eventID(t, deps, "sync00002/d5n1"), scopes)
+	require.NoError(t, err)
+	require.True(t, expanded.Truncated)
+	require.LessOrEqual(t, len(expanded.Content), expandMax+300)
+	shown := shownNotes(expanded.Content)
+	require.Equal(t, 3, shown[5], "the hit's whole day")
+	for d, n := range shown {
+		require.Equal(t, 3, n, "day %d is shown whole or not at all: %v", d, shown)
+	}
+	require.Greater(t, len(shown), 1, "neighbouring days fill the window")
+	require.Equal(t, len(shown)-1, strings.Count(expanded.Content, "\n---\n"), "a rule between days")
+
+	// The page's first section has no day: the window runs down from it,
+	// whole days at a time.
+	expanded, err = Connector{}.Expand(t.Context(), deps, eventID(t, deps, "sync00002/meta"), scopes)
+	require.NoError(t, err)
+	require.True(t, strings.HasPrefix(expanded.Content, "# Sync\n\n"+expandStart+"\n- type:: sync\n"+expandEnd), expanded.Content[:120])
+	shown = shownNotes(expanded.Content)
+	require.Equal(t, 3, shown[0])
+	for d, n := range shown {
+		require.Equal(t, 3, n, "day %d: %v", d, shown)
+	}
 }
 
 func eventID(t *testing.T, deps source.Deps, externalID string) int64 {
