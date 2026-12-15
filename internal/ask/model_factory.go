@@ -6,6 +6,7 @@ import (
 	"maps"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -78,8 +79,21 @@ func WithReasoningEffort(ctx context.Context, effort string) context.Context {
 // override among them still wins. On Messages it also carries the final
 // answer's schema when opts ask for it (finalResponseModelOptions); the
 // Responses client reads that schema from opts itself.
+//
+// A model whose answer format blocks tools gets the schema only on a call
+// that forbids tools: the tool budget's synthesis call, where the format
+// stops the tool call some servers make despite tool_choice "none". On its
+// other calls the schema is left off, so it can still call tools, and the
+// service reads its answer leniently.
 func (m *ConfiguredModel) withCallOptions(ctx context.Context, opts []model.Option) []model.Option {
 	effort, _ := ctx.Value(reasoningEffortContextKey{}).(string)
+	final := model.GetImplSpecificOptions(&configuredModelOptions{}, opts...).finalResponse
+	if final && m.entry.AnswerFormatBlocksTools && !forbidsTools(opts) {
+		final = false
+		if m.protocol == modelregistry.ProtocolResponses {
+			opts = append(slices.Clone(opts), agenticopenai.WithResponsesText(nil))
+		}
+	}
 	var option model.Option
 	switch m.protocol {
 	case modelregistry.ProtocolResponses:
@@ -88,7 +102,6 @@ func (m *ConfiguredModel) withCallOptions(ctx context.Context, opts []model.Opti
 		}
 		option = agenticopenai.WithResponsesReasoning(&openairesponses.ReasoningParam{Effort: openairesponses.ReasoningEffort(effort)})
 	case modelregistry.ProtocolMessages:
-		final := model.GetImplSpecificOptions(&configuredModelOptions{}, opts...).finalResponse
 		fields := m.claudeCallFields(effort, final)
 		if fields == nil {
 			return opts
@@ -98,6 +111,12 @@ func (m *ConfiguredModel) withCallOptions(ctx context.Context, opts []model.Opti
 		return opts
 	}
 	return append([]model.Option{option}, opts...)
+}
+
+// forbidsTools reports whether opts forbid the call to use tools.
+func forbidsTools(opts []model.Option) bool {
+	choice := model.GetCommonOptions(&model.Options{}, opts...).AgenticToolChoice
+	return choice != nil && choice.Type == schema.ToolChoiceForbidden
 }
 
 // claudeCallFields returns the body fields a Messages call sets, or nil when

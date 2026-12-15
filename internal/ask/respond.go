@@ -113,7 +113,12 @@ func decodeFinalResponse(raw string) (FinalResponse, error) {
 	return response, nil
 }
 
-func decodeFinalResponseMessage(msg *schema.AgenticMessage) (FinalResponse, error) {
+// decodeFinalResponseMessage reads the final answer from the terminal
+// message. With lenient, for a model that was sent no answer format
+// (modelregistry.Model.AnswerFormatBlocksTools), a message that is not the
+// JSON answer, even in a code fence, is the answer as it stands, with no
+// artifacts.
+func decodeFinalResponseMessage(msg *schema.AgenticMessage, lenient bool) (FinalResponse, error) {
 	if msg == nil {
 		return FinalResponse{}, errors.New("terminal assistant message is required")
 	}
@@ -137,5 +142,29 @@ func decodeFinalResponseMessage(msg *schema.AgenticMessage) (FinalResponse, erro
 	if textBlocks != 1 {
 		return FinalResponse{}, fmt.Errorf("terminal assistant has %d text blocks; want 1", textBlocks)
 	}
-	return decodeFinalResponse(text)
+	if !lenient {
+		return decodeFinalResponse(text)
+	}
+	if response, err := decodeFinalResponse(unfence(text)); err == nil {
+		return response, nil
+	}
+	answer := strings.TrimSpace(stripNUL(text))
+	if answer == "" {
+		return FinalResponse{}, errors.New("terminal response answer is required")
+	}
+	return FinalResponse{Answer: answer, Artifacts: []ArtifactSelection{}}, nil
+}
+
+// unfence removes a Markdown code fence around the whole of text, which
+// models often put around JSON they write themselves.
+func unfence(text string) string {
+	trimmed := strings.TrimSpace(text)
+	if !strings.HasPrefix(trimmed, "```") || !strings.HasSuffix(trimmed, "```") || len(trimmed) < 6 {
+		return text
+	}
+	inner := strings.TrimSuffix(trimmed[3:], "```")
+	if newline := strings.IndexByte(inner, '\n'); newline >= 0 && !strings.ContainsAny(inner[:newline], "{[") {
+		inner = inner[newline+1:]
+	}
+	return inner
 }

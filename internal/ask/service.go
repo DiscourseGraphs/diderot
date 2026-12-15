@@ -722,7 +722,7 @@ func (s *AskService) runTurnLocked(ctx context.Context, req TurnRequest, acc *ci
 		}
 		return TurnResult{}, fmt.Errorf("ask service: model response incomplete: %s", incompleteReason)
 	}
-	payload, err := decodeFinalResponseMessage(finalAssistant)
+	payload, err := decodeFinalResponseMessage(finalAssistant, s.model.AnswerFormatBlocksTools)
 	if err != nil {
 		if budget.forcedSynthesisStarted() && ctx.Err() == nil {
 			result, fallbackErr := s.commitForcedSynthesisErrorFallback(ctx, recorder, req)
