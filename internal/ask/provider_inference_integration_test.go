@@ -120,7 +120,7 @@ func TestProviderAskToolRoundTrip(t *testing.T) {
 	require.True(t, called.Load(), "the model must complete the ordinary tool round")
 	require.NotNil(t, final)
 	require.Empty(t, AgenticMessageToolCalls(final))
-	response, err := decodeFinalResponseMessage(final)
+	response, err := decodeFinalResponseMessage(final, false)
 	gatewayInferenceRequireNoError(t, err, apiKey)
 	require.NotEmpty(t, strings.TrimSpace(response.Answer))
 	require.NotNil(t, response.Artifacts)
