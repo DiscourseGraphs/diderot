@@ -177,6 +177,11 @@ type Model struct {
 	// PromptCacheRetention is sent as Responses prompt_cache_retention when
 	// non-empty.
 	PromptCacheRetention string `json:"prompt_cache_retention,omitempty"`
+	// ResponsesReasoningTokenAllowance is added to the fixed output limit of
+	// session summaries on Responses, whose max_output_tokens also counts
+	// reasoning tokens, for a model that reasons at the least effort they
+	// send.
+	ResponsesReasoningTokenAllowance int `json:"responses_reasoning_token_allowance,omitempty"`
 	// AnswerFormatBlocksTools reports that the model, given Ask's answer
 	// format, applies it to its whole output and so can no longer call a
 	// tool, as servers that enforce a format by constrained decoding do.
@@ -379,7 +384,7 @@ func (m Model) Validate(kind Kind) error {
 			return errors.New("only a model that answers on Responses takes a prompt cache retention")
 		}
 	}
-	if m.ChatReasoningTokenAllowance < 0 {
+	if m.ChatReasoningTokenAllowance < 0 || m.ResponsesReasoningTokenAllowance < 0 {
 		return errors.New("the reasoning token allowance must not be negative")
 	}
 	if _, err := llmclient.ParseChatTokenParam(string(m.ChatTokenParam)); err != nil {

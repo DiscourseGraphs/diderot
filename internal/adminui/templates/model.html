@@ -114,6 +114,12 @@
       <label for="prompt-cache-retention">Prompt cache retention</label>
       <select id="prompt-cache-retention" name="prompt_cache_retention">{{$retention := .Entry.PromptCacheRetention}}<option value=""{{if not $retention}} selected{{end}}>Not sent</option>{{range .Retentions}}<option value="{{.}}"{{if eq . $retention}} selected{{end}}>{{.}}</option>{{end}}</select>
     </div>
+    <div class="field">
+      <label for="responses-allowance">Responses reasoning token allowance</label>
+      <input id="responses-allowance" name="responses_allowance" inputmode="numeric" value="{{.Entry.ResponsesReasoningTokenAllowance}}" aria-describedby="responses-allowance-help"{{with index .FieldErrors "responses_allowance"}} aria-invalid="true"{{end}}>
+      <p class="help" id="responses-allowance-help">Added to session summaries' output limit on the Responses protocol, which also counts the model's reasoning at <code>low</code> effort.</p>
+      {{with index .FieldErrors "responses_allowance"}}<p class="error" role="alert">{{.}}</p>{{end}}
+    </div>
     <fieldset class="stack">
       <legend>Chat requests</legend>
       <label class="check"><input type="checkbox" name="max_completion_tokens" value="true"{{if .MaxCompletionTokens}} checked{{end}}> <span>Send the output limit as <code>max_completion_tokens</code></span><span class="help">OpenAI's reasoning models refuse <code>max_tokens</code>.</span></label>
