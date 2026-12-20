@@ -102,7 +102,7 @@ func factTitle(fact string) string {
 	case modelregistry.FactChatEffort:
 		return "the effort chat jobs ask for"
 	case modelregistry.FactAllowance:
-		return "the reasoning token allowance"
+		return "the chat reasoning token allowance"
 	case modelregistry.FactExtraBody:
 		return "the extra request fields"
 	}

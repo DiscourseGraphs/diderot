@@ -510,6 +510,8 @@ func TestModelEntryPage(t *testing.T) {
 	assert.Contains(t, asked, "This changes what Ask sends, from the next request:")
 	assert.Contains(t, asked, "<li>Sends a temperature: yes becomes no</li>")
 	assert.Contains(t, asked, "<li>Responses reasoning token allowance: 0 becomes 12000</li>")
+	assert.Contains(t, asked, "<li>Chat reasoning token allowance: 0 becomes 25000</li>", "each allowance names its protocol")
+	assert.Contains(t, asked, `<label for="allowance">Chat reasoning token allowance</label>`)
 	assert.Contains(t, asked, `name="responses_allowance" inputmode="numeric" value="12000"`, "the form keeps what was entered")
 	assert.Contains(t, asked, `name="confirm" value="change" required`)
 	assert.Contains(t, asked, `name="omit_temperature" value="true" checked`, "the form keeps what was entered")

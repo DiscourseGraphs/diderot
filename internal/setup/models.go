@@ -650,7 +650,7 @@ func entryChanges(before, after modelregistry.Model) []EntryChange {
 	add(modelregistry.FactTokenParam, "Chat output limit field", param(before), param(after))
 	add(modelregistry.FactTemperature, "Sends a temperature", yesNo(!before.ChatOmitTemperature), yesNo(!after.ChatOmitTemperature))
 	add(modelregistry.FactChatEffort, "Effort chat jobs ask for", orNone(before.ChatReasoningEffort), orNone(after.ChatReasoningEffort))
-	add(modelregistry.FactAllowance, "Reasoning token allowance", strconv.Itoa(before.ChatReasoningTokenAllowance), strconv.Itoa(after.ChatReasoningTokenAllowance))
+	add(modelregistry.FactAllowance, "Chat reasoning token allowance", strconv.Itoa(before.ChatReasoningTokenAllowance), strconv.Itoa(after.ChatReasoningTokenAllowance))
 	add(modelregistry.FactExtraBody, "Extra request fields", body(before), body(after))
 	return changes
 }
