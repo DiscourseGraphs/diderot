@@ -895,8 +895,10 @@ What a test learns goes on the model's **entry** in the `models` row
 (`settings.Models.Available`): the protocols it answers on, the efforts it
 took, whether it takes images, whether its answer format blocks tools,
 the chat output-limit field (a model that
-needs `max_completion_tokens` gets a 25,000-token reasoning allowance) and
-temperature. Tests only add: a summary job's test never removes the
+needs `max_completion_tokens` gets a 25,000-token reasoning allowance),
+temperature, and a 25,000-token Responses reasoning allowance for a model
+whose forced Responses answer shows it reasoning (a `reasoning` output item
+or reasoning tokens in its usage). Tests only add: a summary job's test never removes the
 protocol Ask's found. An administrator corrects an entry on its page, and
 sets what no test finds: extra chat request fields (a thinking budget, for
 example) and Responses prompt-cache retention.
@@ -997,7 +999,7 @@ Overview.
   list prices as of November 2026.
 - **A session-summary model that reasons spends its output limit on it.**
   The map and reduce stages cap output at 1,024 and 4,096 tokens, and on
-  Responses that limit also counts reasoning tokens (on chat the entry's
-  reasoning allowance is added to it), so a model that reasons at length
-  can be cut off: the summary fails, is tried again, and is parked after
-  repeated failures.
+  Responses and chat that limit also counts reasoning tokens. The entry's
+  reasoning allowance for the protocol is added to it, so a model whose
+  entry has none, or too little, can be cut off: the summary fails, is
+  tried again, and is parked after repeated failures.

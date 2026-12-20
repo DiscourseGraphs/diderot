@@ -172,6 +172,7 @@ func found(before, after Model) []string {
 	add(FactImages, after.Images != before.Images)
 	add(FactEfforts, !slices.Equal(after.ReasoningEfforts, before.ReasoningEfforts))
 	add(FactServiceTier, after.ServiceTier != before.ServiceTier)
+	add(FactResponsesAllowance, after.ResponsesReasoningTokenAllowance != before.ResponsesReasoningTokenAllowance)
 	add(FactAnswerFormat, after.AnswerFormatBlocksTools != before.AnswerFormatBlocksTools)
 	// The chat shape is found when the model first answers on chat.
 	firstChat := after.Supports(ProtocolChat) && !before.Supports(ProtocolChat)
@@ -248,6 +249,27 @@ func (t tester) forcedCall(m *Model, protocol Protocol) error {
 // errNoToolCall is a model that answered a forced tool call without making
 // it.
 var errNoToolCall = &TestError{Reason: "it answered without calling the tool the job requires it to call: session summaries need a model that calls tools when told to"}
+
+// reasoned reports whether a Responses answer shows the model reasoning: a
+// reasoning output item, or reasoning tokens counted in its usage. Ollama
+// returns the item and counts no tokens.
+func reasoned(raw []byte) bool {
+	var answer struct {
+		Output []struct{ Type string } `json:"output"`
+		Usage  struct {
+			OutputTokensDetails struct {
+				ReasoningTokens int `json:"reasoning_tokens"`
+			} `json:"output_tokens_details"`
+		} `json:"usage"`
+	}
+	if json.Unmarshal(raw, &answer) != nil {
+		return false
+	}
+	if answer.Usage.OutputTokensDetails.ReasoningTokens > 0 {
+		return true
+	}
+	return slices.ContainsFunc(answer.Output, func(item struct{ Type string }) bool { return item.Type == "reasoning" })
+}
 
 // calledTool reports whether a protocol's answer carries a call to
 // functionTool.
@@ -445,13 +467,18 @@ func (t tester) titles(m *Model) error { return t.forcedResponses(m, testTokens,
 // make on Responses, with effort low when the entry lists it. For a model
 // whose efforts are the test's to find it tries low and then without, and
 // lists low when the model takes it. With called, the answer must carry the
-// tool call.
+// tool call. An answer that shows the model reasoning gives it the default
+// Responses reasoning allowance, where that is the test's to find.
 func (t tester) forcedResponses(m *Model, tokens int, called bool) error {
 	tool, choice := functionTool(ProtocolResponses), forcedChoice(ProtocolResponses)
 	send := func(effort string) error {
 		raw, err := t.responses(m.ID, tool, choice, effort, "", tokens)
 		if err == nil && called && !calledTool(ProtocolResponses, raw) {
 			return errNoToolCall
+		}
+		if err == nil && reasoned(raw) && m.ResponsesReasoningTokenAllowance == 0 && m.learnable(FactResponsesAllowance) {
+			m.ResponsesReasoningTokenAllowance = DefaultReasoningTokenAllowance
+			m.learn(FactResponsesAllowance)
 		}
 		return err
 	}

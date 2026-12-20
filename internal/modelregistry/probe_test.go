@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -352,6 +353,37 @@ func TestSummaryTestFindsResponsesWhereMessagesIsNotServed(t *testing.T) {
 	protocol, ok := learned.RoleProtocol(RoleSessionSummaryMap)
 	assert.True(t, ok)
 	assert.Equal(t, ProtocolResponses, protocol)
+}
+
+// A model whose forced Responses answer shows it reasoning, as a reasoning
+// item (Ollama) or as reasoning tokens (OpenAI), gets the default Responses
+// allowance: its summaries' output limit counts that reasoning. One that
+// shows none gets no allowance, and an administrator's value stays.
+func TestSummaryTestFindsTheResponsesAllowance(t *testing.T) {
+	reasoningItem := func(string) string {
+		return `{"status":"completed","output":[{"type":"reasoning","summary":[]},{"type":"function_call","name":"lookup","arguments":"{\"query\":\"OK\"}"}]}`
+	}
+	reasoningTokens := func(string) string {
+		return `{"status":"completed","output":[{"type":"function_call","name":"lookup","arguments":"{\"query\":\"OK\"}"}],"usage":{"output_tokens_details":{"reasoning_tokens":12}}}`
+	}
+	for name, tc := range map[string]struct {
+		reply func(string) string
+		entry Model
+		want  int
+		found bool
+	}{
+		"reasoning item":   {reasoningItem, NewEntry("p", "m"), DefaultReasoningTokenAllowance, true},
+		"reasoning tokens": {reasoningTokens, NewEntry("p", "m"), DefaultReasoningTokenAllowance, true},
+		"no reasoning":     {toolCallReply, NewEntry("p", "m"), 0, false},
+		"administrator's": {reasoningItem,
+			Model{Provider: "p", ID: "m", ResponsesReasoningTokenAllowance: 500, Sources: map[string]Source{FactResponsesAllowance: SourceAdmin}}, 500, false},
+	} {
+		fake := &fakeProvider{answer: servesOnly("/responses"), reply: tc.reply}
+		learned, err := TestForRole(context.Background(), testProvider(KindOpenAI, fake.serve(t), "/v1"), tc.entry, RoleSessionSummaryMap, TestOptions{})
+		require.NoError(t, err, name)
+		assert.Equal(t, tc.want, learned.ResponsesReasoningTokenAllowance, name)
+		assert.Equal(t, tc.found, slices.Contains(found(tc.entry, learned), FactResponsesAllowance), name)
+	}
 }
 
 // A model on a server that speaks Chat Completions alone is summarized on
